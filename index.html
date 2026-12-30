@@ -7,28 +7,29 @@
   <style>
     body { font-family: system-ui, sans-serif; margin: 16px; background: #f8fafc; color: #0f172a; }
     .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
-    button { width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border: 0; border-radius: 10px; background: #0f172a; color: #fff; margin-top: 8px; }
+    button { width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border: 0; border-radius: 10px; background: #0f172a; color: #fff; margin-top: 8px; cursor: pointer; }
     button.secondary { background: #334155; }
-    .status { margin-top: 8px; font-size: 14px; color: #475569; }
+    .status { margin-top: 8px; font-size: 14px; color: #475569; word-break: break-word; }
     .phrase { font-size: 28px; font-weight: 700; margin: 12px 0; min-height: 38px; }
     select { width: 100%; padding: 10px; font-size: 15px; border-radius: 8px; border: 1px solid #cbd5e1; margin-top: 8px; }
-    #log { max-height: 200px; overflow-y: auto; display: grid; gap: 8px; }
+    #log { max-height: 220px; overflow-y: auto; display: grid; gap: 8px; }
     .item { background: #f1f5f9; padding: 10px; border-radius: 8px; font-size: 14px; }
   </style>
 </head>
 <body>
   <div class="card">
-    <strong>القفاز → نطق تركي (TTS)</strong>
-    <button id="connectBtn">1. اتصال بـ SIGNGLOVE-ESP32</button>
+    <strong>القفاز ← نطق تركي (TTS)</strong>
+    <button id="connectBtn">1. اتصال بـ SignGlove-ESP32</button>
     <div id="status" class="status">غير متصل</div>
     <div id="phrase" class="phrase">-</div>
     <button id="repeatBtn" class="secondary">إعادة نطق العبارة</button>
+    <button id="testTrBtn" class="secondary">تجربة نطق (Merhaba)</button>
     <button id="voicesBtn" class="secondary">فحص الأصوات التركية</button>
     <div id="voiceInfo" class="status"></div>
   </div>
 
   <div class="card">
-    <strong>المقابل → نص (STT)</strong>
+    <strong>المقابل ← نص (STT)</strong>
     <select id="langSelect">
       <option value="tr-TR">التركية (tr-TR)</option>
       <option value="ar-SA">العربية (ar-SA)</option>
@@ -44,6 +45,7 @@
   </div>
 
   <script>
+    const DEVICE_NAME  = "SignGlove-ESP32";
     const SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
     const TX_UUID      = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
 
@@ -51,6 +53,7 @@
     let lastTime = 0;
     let isSpeaking = false;
     let micOn = false;
+    let cachedVoices = [];
 
     const addLog = (sender, text) => {
       const div = document.createElement("div");
@@ -59,9 +62,25 @@
       document.getElementById("log").prepend(div);
     };
 
+    const loadVoices = () => {
+      if (!("speechSynthesis" in window)) return [];
+      const list = window.speechSynthesis.getVoices() || [];
+      if (list.length) cachedVoices = list;
+      return cachedVoices;
+    };
+
+    if ("speechSynthesis" in window) {
+      loadVoices();
+      window.speechSynthesis.onvoiceschanged = loadVoices;
+    }
+
     const pickTurkishVoice = () => {
-      const voices = window.speechSynthesis?.getVoices?.() || [];
-      return voices.find(v => v.lang && v.lang.toLowerCase().startsWith("tr")) || null;
+      const voices = loadVoices();
+      return (
+        voices.find(v => v.lang && v.lang.toLowerCase() === "tr-tr") ||
+        voices.find(v => v.lang && v.lang.toLowerCase().startsWith("tr")) ||
+        null
+      );
     };
 
     const speakTurkish = (text) => {
@@ -69,16 +88,21 @@
       isSpeaking = true;
       try { recognition?.stop(); } catch (_) {}
       window.speechSynthesis.cancel();
+
       const u = new SpeechSynthesisUtterance(text);
       const trVoice = pickTurkishVoice();
       if (trVoice) u.voice = trVoice;
       u.lang = "tr-TR";
+      u.rate = 1.0;
+      u.pitch = 1.0;
+
       u.onend = u.onerror = () => {
         isSpeaking = false;
         if (micOn) {
           try { recognition?.start(); } catch (_) {}
         }
       };
+
       window.speechSynthesis.speak(u);
     };
 
@@ -106,11 +130,16 @@
     }
 
     document.getElementById("voicesBtn").onclick = () => {
-      const voices = window.speechSynthesis?.getVoices?.() || [];
-      const tr = voices.filter(v => v.lang?.toLowerCase().startsWith("tr")).map(v => v.name);
+      const voices = loadVoices();
+      const tr = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith("tr"));
       document.getElementById("voiceInfo").textContent = tr.length
-        ? "الأصوات التركية المتاحة: " + tr.join("، ")
-        : "لا يوجد صوت تركي مسجل صراحةً؛ سيحاول المتصفح الافتراضي.";
+        ? "الأصوات التركية المتاحة: " + tr.map(v => `${v.name} (${v.lang})`).join("، ")
+        : `إجمالي الأصوات المقروءة: ${voices.length}. لا يوجد صوت تركي مسجل صراحةً؛ سيتم استخدام tr-TR الافتراضي.`;
+    };
+
+    document.getElementById("testTrBtn").onclick = () => {
+      document.getElementById("phrase").textContent = "Merhaba";
+      speakTurkish("Merhaba");
     };
 
     document.getElementById("repeatBtn").onclick = () => {
@@ -136,16 +165,26 @@
 
     document.getElementById("connectBtn").onclick = async () => {
       const status = document.getElementById("status");
+      if (!navigator.bluetooth) {
+        status.textContent = "المتصفح لا يدعم Web Bluetooth.";
+        return;
+      }
       try {
+        status.textContent = "جاري البحث عن الجهاز...";
         const device = await navigator.bluetooth.requestDevice({
-          filters: [{ name: "SIGNGLOVE-ESP32" }],
+          filters: [{ name: DEVICE_NAME }],
           optionalServices: [SERVICE_UUID]
         });
+
+        device.addEventListener("gattserverdisconnected", () => {
+          status.textContent = "انقطع الاتصال بـ " + DEVICE_NAME;
+        });
+
         const server = await device.gatt.connect();
         const service = await server.getPrimaryService(SERVICE_UUID);
         const tx = await service.getCharacteristic(TX_UUID);
         await tx.startNotifications();
-        status.textContent = "متصل بـ SIGNGLOVE-ESP32";
+        status.textContent = "متصل بـ " + (device.name || DEVICE_NAME);
 
         tx.addEventListener("characteristicvaluechanged", (ev) => {
           const phrase = new TextDecoder().decode(ev.target.value).trim();
