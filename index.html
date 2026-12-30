@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SignGlove</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 16px; background: #f8fafc; color: #0f172a; }
+    .card { background: #fff; border: 1px solid #cbd5e1; border-radius: 14px; padding: 16px; margin-bottom: 14px; }
+    button { width: 100%; padding: 14px; font-size: 16px; font-weight: 600; border: 0; border-radius: 10px; background: #0f172a; color: #fff; margin-top: 8px; }
+    button.secondary { background: #334155; }
+    .status { margin-top: 8px; font-size: 14px; color: #475569; }
+    .phrase { font-size: 28px; font-weight: 700; margin: 12px 0; min-height: 38px; }
+    select { width: 100%; padding: 10px; font-size: 15px; border-radius: 8px; border: 1px solid #cbd5e1; margin-top: 8px; }
+    #log { max-height: 200px; overflow-y: auto; display: grid; gap: 8px; }
+    .item { background: #f1f5f9; padding: 10px; border-radius: 8px; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <strong>القفاز → نطق تركي (TTS)</strong>
+    <button id="connectBtn">1. اتصال بـ SIGNGLOVE-ESP32</button>
+    <div id="status" class="status">غير متصل</div>
+    <div id="phrase" class="phrase">-</div>
+    <button id="repeatBtn" class="secondary">إعادة نطق العبارة</button>
+    <button id="voicesBtn" class="secondary">فحص الأصوات التركية</button>
+    <div id="voiceInfo" class="status"></div>
+  </div>
+
+  <div class="card">
+    <strong>المقابل → نص (STT)</strong>
+    <select id="langSelect">
+      <option value="tr-TR">التركية (tr-TR)</option>
+      <option value="ar-SA">العربية (ar-SA)</option>
+      <option value="en-US">الإنجليزية (en-US)</option>
+    </select>
+    <button id="micBtn">2. تشغيل ميكروفون الشخص المقابل</button>
+    <div id="listenerText" class="phrase">-</div>
+  </div>
+
+  <div class="card">
+    <strong>سجل المحادثة</strong>
+    <div id="log"></div>
+  </div>
+
+  <script>
+    const SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+    const TX_UUID      = "6e400003-b5a3-f393-e0a9-e50e24dcca9e";
+
+    let lastPhrase = "";
+    let lastTime = 0;
+    let isSpeaking = false;
+    let micOn = false;
+
+    const addLog = (sender, text) => {
+      const div = document.createElement("div");
+      div.className = "item";
+      div.textContent = `${sender}: ${text}`;
+      document.getElementById("log").prepend(div);
+    };
+
+    const pickTurkishVoice = () => {
+      const voices = window.speechSynthesis?.getVoices?.() || [];
+      return voices.find(v => v.lang && v.lang.toLowerCase().startsWith("tr")) || null;
+    };
+
+    const speakTurkish = (text) => {
+      if (!("speechSynthesis" in window)) return;
+      isSpeaking = true;
+      try { recognition?.stop(); } catch (_) {}
+      window.speechSynthesis.cancel();
+      const u = new SpeechSynthesisUtterance(text);
+      const trVoice = pickTurkishVoice();
+      if (trVoice) u.voice = trVoice;
+      u.lang = "tr-TR";
+      u.onend = u.onerror = () => {
+        isSpeaking = false;
+        if (micOn) {
+          try { recognition?.start(); } catch (_) {}
+        }
+      };
+      window.speechSynthesis.speak(u);
+    };
+
+    const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+    const recognition = SpeechRec ? new SpeechRec() : null;
+    if (recognition) {
+      recognition.interimResults = true;
+      recognition.continuous = true;
+      recognition.onresult = (e) => {
+        if (isSpeaking) return;
+        let text = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          text += e.results[i][0].transcript;
+        }
+        text = text.trim();
+        if (!text) return;
+        document.getElementById("listenerText").textContent = text;
+        if (e.results[e.results.length - 1].isFinal) addLog("المقابل", text);
+      };
+      recognition.onend = () => {
+        if (micOn && !isSpeaking) {
+          try { recognition.start(); } catch (_) {}
+        }
+      };
+    }
+
+    document.getElementById("voicesBtn").onclick = () => {
+      const voices = window.speechSynthesis?.getVoices?.() || [];
+      const tr = voices.filter(v => v.lang?.toLowerCase().startsWith("tr")).map(v => v.name);
+      document.getElementById("voiceInfo").textContent = tr.length
+        ? "الأصوات التركية المتاحة: " + tr.join("، ")
+        : "لا يوجد صوت تركي مسجل صراحةً؛ سيحاول المتصفح الافتراضي.";
+    };
+
+    document.getElementById("repeatBtn").onclick = () => {
+      const t = document.getElementById("phrase").textContent;
+      if (t && t !== "-") speakTurkish(t);
+    };
+
+    document.getElementById("micBtn").onclick = () => {
+      if (!recognition) {
+        alert("المتصفح لا يدعم تحويل الصوت إلى نص.");
+        return;
+      }
+      micOn = !micOn;
+      recognition.lang = document.getElementById("langSelect").value;
+      if (micOn) {
+        document.getElementById("micBtn").textContent = "إيقاف الميكروفون";
+        recognition.start();
+      } else {
+        document.getElementById("micBtn").textContent = "2. تشغيل ميكروفون الشخص المقابل";
+        recognition.stop();
+      }
+    };
+
+    document.getElementById("connectBtn").onclick = async () => {
+      const status = document.getElementById("status");
+      try {
+        const device = await navigator.bluetooth.requestDevice({
+          filters: [{ name: "SIGNGLOVE-ESP32" }],
+          optionalServices: [SERVICE_UUID]
+        });
+        const server = await device.gatt.connect();
+        const service = await server.getPrimaryService(SERVICE_UUID);
+        const tx = await service.getCharacteristic(TX_UUID);
+        await tx.startNotifications();
+        status.textContent = "متصل بـ SIGNGLOVE-ESP32";
+
+        tx.addEventListener("characteristicvaluechanged", (ev) => {
+          const phrase = new TextDecoder().decode(ev.target.value).trim();
+          const now = Date.now();
+          if (!phrase || (phrase === lastPhrase && now - lastTime < 1800)) return;
+          lastPhrase = phrase;
+          lastTime = now;
+          document.getElementById("phrase").textContent = phrase;
+          addLog("القفاز", phrase);
+          speakTurkish(phrase);
+        });
+      } catch (err) {
+        status.textContent = "خطأ: " + err.message;
+      }
+    };
+  </script>
+</body>
+</html>
