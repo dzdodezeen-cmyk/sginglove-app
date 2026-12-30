@@ -18,29 +18,29 @@
 </head>
 <body>
   <div class="card">
-    <strong>القفاز ← نطق تركي (TTS)</strong>
-    <button id="connectBtn">1. اتصال بـ SignGlove-ESP32</button>
-    <div id="status" class="status">غير متصل</div>
+    <strong>Eldiven ← Türkçe Ses (TTS)</strong>
+    <button id="connectBtn">1. SignGlove-ESP32 Bağlan</button>
+    <div id="status" class="status">Bağlı değil</div>
     <div id="phrase" class="phrase">-</div>
-    <button id="repeatBtn" class="secondary">إعادة نطق العبارة</button>
-    <button id="testTrBtn" class="secondary">تجربة نطق (Merhaba)</button>
-    <button id="voicesBtn" class="secondary">فحص الأصوات التركية</button>
+    <button id="repeatBtn" class="secondary">İfadeyi Tekrar Seslendir</button>
+    <button id="testTrBtn" class="secondary">Ses Testi (Merhaba)</button>
+    <button id="voicesBtn" class="secondary">Türkçe Sesleri Kontrol Et</button>
     <div id="voiceInfo" class="status"></div>
   </div>
 
   <div class="card">
-    <strong>المقابل ← نص (STT)</strong>
+    <strong>Karşı Taraf ← Metin (STT)</strong>
     <select id="langSelect">
-      <option value="tr-TR">التركية (tr-TR)</option>
-      <option value="ar-SA">العربية (ar-SA)</option>
-      <option value="en-US">الإنجليزية (en-US)</option>
+      <option value="tr-TR">Türkçe (tr-TR)</option>
+      <option value="ar-SA">Arapça (ar-SA)</option>
+      <option value="en-US">İngilizce (en-US)</option>
     </select>
-    <button id="micBtn">2. تشغيل ميكروفون الشخص المقابل</button>
+    <button id="micBtn">2. Karşı Taraf Mikrofonunu Aç</button>
     <div id="listenerText" class="phrase">-</div>
   </div>
 
   <div class="card">
-    <strong>سجل المحادثة</strong>
+    <strong>Sohbet Geçmişi</strong>
     <div id="log"></div>
   </div>
 
@@ -120,7 +120,7 @@
         text = text.trim();
         if (!text) return;
         document.getElementById("listenerText").textContent = text;
-        if (e.results[e.results.length - 1].isFinal) addLog("المقابل", text);
+        if (e.results[e.results.length - 1].isFinal) addLog("Karşı Taraf", text);
       };
       recognition.onend = () => {
         if (micOn && !isSpeaking) {
@@ -133,8 +133,8 @@
       const voices = loadVoices();
       const tr = voices.filter(v => v.lang && v.lang.toLowerCase().startsWith("tr"));
       document.getElementById("voiceInfo").textContent = tr.length
-        ? "الأصوات التركية المتاحة: " + tr.map(v => `${v.name} (${v.lang})`).join("، ")
-        : `إجمالي الأصوات المقروءة: ${voices.length}. لا يوجد صوت تركي مسجل صراحةً؛ سيتم استخدام tr-TR الافتراضي.`;
+        ? "Bulunan Türkçe sesler: " + tr.map(v => `${v.name} (${v.lang})`).join(", ")
+        : `Toplam ses: ${voices.length}. Açık Türkçe ses bulunamadı; varsayılan tr-TR kullanılacak.`;
     };
 
     document.getElementById("testTrBtn").onclick = () => {
@@ -149,16 +149,16 @@
 
     document.getElementById("micBtn").onclick = () => {
       if (!recognition) {
-        alert("المتصفح لا يدعم تحويل الصوت إلى نص.");
+        alert("Tarayıcı sesli metin dönüştürmeyi desteklemiyor.");
         return;
       }
       micOn = !micOn;
       recognition.lang = document.getElementById("langSelect").value;
       if (micOn) {
-        document.getElementById("micBtn").textContent = "إيقاف الميكروفون";
+        document.getElementById("micBtn").textContent = "Mikrofonu Kapat";
         recognition.start();
       } else {
-        document.getElementById("micBtn").textContent = "2. تشغيل ميكروفون الشخص المقابل";
+        document.getElementById("micBtn").textContent = "2. Karşı Taraf Mikrofonunu Aç";
         recognition.stop();
       }
     };
@@ -166,25 +166,25 @@
     document.getElementById("connectBtn").onclick = async () => {
       const status = document.getElementById("status");
       if (!navigator.bluetooth) {
-        status.textContent = "المتصفح لا يدعم Web Bluetooth.";
+        status.textContent = "Tarayıcı Web Bluetooth desteklemiyor.";
         return;
       }
       try {
-        status.textContent = "جاري البحث عن الجهاز...";
+        status.textContent = "Cihaz aranıyor...";
         const device = await navigator.bluetooth.requestDevice({
           filters: [{ name: DEVICE_NAME }],
           optionalServices: [SERVICE_UUID]
         });
 
         device.addEventListener("gattserverdisconnected", () => {
-          status.textContent = "انقطع الاتصال بـ " + DEVICE_NAME;
+          status.textContent = DEVICE_NAME + " bağlantısı kesildi";
         });
 
         const server = await device.gatt.connect();
         const service = await server.getPrimaryService(SERVICE_UUID);
         const tx = await service.getCharacteristic(TX_UUID);
         await tx.startNotifications();
-        status.textContent = "متصل بـ " + (device.name || DEVICE_NAME);
+        status.textContent = (device.name || DEVICE_NAME) + " bağlı";
 
         tx.addEventListener("characteristicvaluechanged", (ev) => {
           const phrase = new TextDecoder().decode(ev.target.value).trim();
@@ -193,11 +193,11 @@
           lastPhrase = phrase;
           lastTime = now;
           document.getElementById("phrase").textContent = phrase;
-          addLog("القفاز", phrase);
+          addLog("Eldiven", phrase);
           speakTurkish(phrase);
         });
       } catch (err) {
-        status.textContent = "خطأ: " + err.message;
+        status.textContent = "Hata: " + err.message;
       }
     };
   </script>
